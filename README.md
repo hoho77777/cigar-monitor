@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.2-C8A45C" alt="version 1.3.2">
+  <img src="https://img.shields.io/badge/version-1.3.3-C8A45C" alt="version 1.3.3">
   <img src="https://img.shields.io/badge/MCP-server-3FD07A" alt="标准 MCP server">
   <img src="https://img.shields.io/badge/python-3.x-3776AB" alt="python 3">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D4" alt="Windows / macOS">
@@ -77,7 +77,7 @@ CigarMonitor 是一个 Windows / macOS 桌面应用，也是一个标准 MCP ser
 
 **Windows**
 
-1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.2_1_setup_windows.exe` 双击安装；免安装版 `CigarMonitor_v1.3.2_2_portable_windows.zip` 解压后，`CigarMonitor.exe` 与 `_internal` 必须保持同级
+1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.3_1_setup_windows.exe` 双击安装；免安装版 `CigarMonitor_v1.3.3_2_portable_windows.zip` 解压后，`CigarMonitor.exe` 与 `_internal` 必须保持同级
 2. 打开 `CigarMonitor.exe`，在「发信邮箱与监控设置」填入邮箱账号与 **SMTP 授权码**，保存后点「发送测试邮件」验证
 3. 需要微信推送就在下方扫码绑定 ClawBot
 4. 顶部粘贴商品网址即可添加监控，列表默认为空，由你自行添加
@@ -87,7 +87,7 @@ CigarMonitor 是一个 Windows / macOS 桌面应用，也是一个标准 MCP ser
 
 **macOS**
 
-1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.2_3_macos_arm64.zip`，解压后把 `CigarMonitor.app` 拖进「应用程序」文件夹
+1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.3_3_macos_arm64.zip`，解压后把 `CigarMonitor.app` 拖进「应用程序」文件夹
 2. **首次打开**：在「应用程序」里右键点 `CigarMonitor.app` → 选「打开」→ 弹窗再点「打开」。因未做 Apple 公证，双击可能被拦一次，右键打开后就不再提示
 3. 之后启动、添加监控、发测试邮件的步骤与 Windows 版一致
 4. 窗口左上角红灯只是隐藏窗口，监控仍在后台跑；从菜单栏托盘图标可恢复窗口或退出；程序在 Dock 与菜单栏都会出现
