@@ -27,8 +27,11 @@ BROWSER_HEADERS = {
 # 通用兜底关键词（仅用于未知站点，且在页面可见文本上匹配）
 OUT_KEYWORDS = [
     "out of stock", "sold out", "out-of-stock", "notify me", "back in stock soon",
+    "email when stock available", "notify when available",
     "ausverkauft", "demnächst verfügbar", "nicht vorrätig",
     "rupture de stock", "agotado", "sin stock", "esaurito",
+    # 中文站点缺货词（WooCommerce 汉化店常见）
+    "无货", "缺货", "已售罄", "售罄", "暂时缺货", "补货通知", "到货通知",
 ]
 IN_KEYWORDS = [
     "add to cart", "in stock", "in-stock", "buy now",
@@ -43,6 +46,7 @@ DOMAIN_ADAPTERS = {
     "alpscigar.com": "woocommerce",
     "thecigar.com": "prestashop",
     "tecon-gmbh.de": "tecon",
+    "zacigars.com": "woocommerce",
 }
 
 
@@ -183,6 +187,75 @@ def check_jsonld(soup):
     return None
 
 
+def _kw_hit(keyword, text):
+    """关键词命中判断：英文按词边界匹配，避免 en stock 误中 when stock 这类子串。"""
+    if re.search(r"[a-z]", keyword):
+        return re.search(
+            r"(?<![a-z0-9])" + re.escape(keyword) + r"(?![a-z0-9])", text
+        ) is not None
+    return keyword in text
+
+
+# 页面货币符号 -> ISO 代码（WooCommerce 价格块兜底用）
+_CURRENCY_SYMBOLS = {
+    "€": "EUR", "£": "GBP", "$": "USD", "US$": "USD", "HK$": "HKD",
+    "S$": "SGD", "¥": "CNY", "Fr": "CHF", "CHF": "CHF", "kr": "DKK",
+}
+
+
+def _parse_price_number(raw):
+    """解析 1,234.56 / 1.234,56 / 293.34 等价格写法。"""
+    s = re.sub(r"[^0-9,.]", "", raw or "")
+    if not s:
+        return None
+    if "," in s and "." in s:
+        dec = max(s.rfind(","), s.rfind("."))
+        head = s[:dec].replace(",", "").replace(".", "")
+        tail = re.sub(r"[^0-9]", "", s[dec + 1:])
+        s = head + "." + tail
+    elif "," in s:
+        parts = s.split(",")
+        s = (parts[0] + "." + parts[1]) if len(parts) == 2 and len(parts[1]) <= 2 \
+            else s.replace(",", "")
+    elif s.count(".") > 1:
+        parts = s.split(".")
+        s = "".join(parts[:-1]) + "." + parts[-1]
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _extract_woo_price(soup):
+    """从 WooCommerce 价格块取 (price, currency)，供无 JSON-LD 的站点兜底。"""
+    el = soup.select_one("p.price .woocommerce-Price-amount, "
+                         ".summary .price .woocommerce-Price-amount")
+    if not el:
+        return None
+    price = _parse_price_number(el.get_text(" ", strip=True))
+    if price is None:
+        return None
+    cur = ""
+    sym = el.select_one(".woocommerce-Price-currencySymbol")
+    if sym:
+        cur = _CURRENCY_SYMBOLS.get(sym.get_text(strip=True), "")
+    return price, cur
+
+
+def _check_woo_stock(soup):
+    """WooCommerce 标准库存标记 p.stock：结构信号优先于页面文案。"""
+    stock = soup.select_one("p.stock")
+    if not stock:
+        return None, ""
+    classes = stock.get("class", [])
+    text = re.sub(r"\s+", " ", stock.get_text(" ", strip=True)) or "p.stock"
+    if "out-of-stock" in classes:
+        return "out_of_stock", f"WooCommerce 库存标记：{text}"
+    if "in-stock" in classes:
+        return "in_stock", f"WooCommerce 库存标记：{text}"
+    return None, ""
+
+
 def _walk_for_price(node):
     """递归遍历 JSON-LD，返回第一个有效 (price, currency)。"""
     if isinstance(node, dict):
@@ -243,6 +316,11 @@ def extract_product_info(soup, name):
               or soup.find("meta", attrs={"property": "product:price:currency"}))
         if cm and cm.get("content"):
             currency = cm["content"]
+    # 3. WooCommerce 价格块兜底（无 JSON-LD / meta 的站点，如 za-cigars）
+    if price is None:
+        found = _extract_woo_price(soup)
+        if found:
+            price, currency = found
     return {"price": price, "currency": (currency or "").upper(),
             "quantity": extract_quantity(name)}
 
@@ -275,14 +353,9 @@ def _check_cigarone(soup):
 
 
 def _check_woocommerce(soup):
-    stock = soup.select_one("p.stock")
-    if stock:
-        classes = stock.get("class", [])
-        text = re.sub(r"\s+", " ", stock.get_text(" ", strip=True))
-        if "out-of-stock" in classes:
-            return "out_of_stock", text
-        if "in-stock" in classes:
-            return "in_stock", text
+    status, detail = _check_woo_stock(soup)
+    if status:
+        return status, detail
     mapped = check_jsonld(soup)
     if mapped:
         return mapped, "JSON-LD 结构化数据"
@@ -324,8 +397,9 @@ def _check_shopify(soup):
 
     # 3. 可见文本兜底（多语言缺货词）
     visible = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).lower()
-    for kw in ("ausverkauft", "nicht vorrätig", "sold out", "out of stock"):
-        if kw in visible:
+    for kw in ("ausverkauft", "nicht vorrätig", "sold out", "out of stock",
+               "无货", "缺货", "已售罄", "售罄"):
+        if _kw_hit(kw, visible):
             return "out_of_stock", f"关键词“{kw}”"
     return None, "未找到库存标记"
 
@@ -362,6 +436,11 @@ def _split_keywords(raw):
 
 
 def _check_generic(soup, product):
+    # 0. 结构信号优先：WooCommerce 的 p.stock 才是真实库存状态
+    status, detail = _check_woo_stock(soup)
+    if status:
+        return status, detail
+
     # 1. 优先 JSON-LD
     mapped = check_jsonld(soup)
     if mapped:
@@ -371,18 +450,18 @@ def _check_generic(soup, product):
 
     # 2. 自定义关键词
     for kw in _split_keywords(product.get("out_keywords")):
-        if kw in visible:
+        if _kw_hit(kw, visible):
             return "out_of_stock", f"自定义缺货词“{kw}”"
     for kw in _split_keywords(product.get("in_keywords")):
-        if kw in visible:
+        if _kw_hit(kw, visible):
             return "in_stock", f"自定义有货词“{kw}”"
 
     # 3. 内置多语言关键词（缺货词优先）
     for kw in OUT_KEYWORDS:
-        if kw in visible:
+        if _kw_hit(kw, visible):
             return "out_of_stock", f"关键词“{kw}”"
     for kw in IN_KEYWORDS:
-        if kw in visible:
+        if _kw_hit(kw, visible):
             return "in_stock", f"关键词“{kw}”"
     return None, "页面无可用库存标记，建议配置自定义关键词"
 
