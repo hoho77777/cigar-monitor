@@ -3,6 +3,7 @@
 import re
 import json
 import time
+import threading
 from urllib.parse import urlparse
 
 import requests
@@ -73,12 +74,35 @@ def _fetch_cloudflare(url):
         raise RuntimeError("curl_cffi 未安装，无法访问带 Cloudflare 防护的站点")
     session = cffi_requests.Session(impersonate="safari17_0")
     last_status = None
+    last_text = ""
+    challenge = False
     for i in range(CF_RETRIES):
         r = session.get(url, timeout=REQUEST_TIMEOUT)
         last_status = r.status_code
-        if r.status_code == 200 and "just a moment" not in r.text.lower():
+        last_text = r.text or ""
+        if r.status_code == 200 and "just a moment" not in last_text.lower():
             return r.text, r.status_code
+        # 429 是限流，不归浏览器兜底管；交给 app 层 5→10→20 分钟退避
+        if last_status != 429 and _is_cloudflare_block(last_status, last_text):
+            challenge = True
+            # 已知需要浏览器兜底的域名：第一次确认是 challenge 就交给 WebView，
+            # 不再空等 6 轮指纹重试
+            if browser_fetch_hook is not None and _is_browser_fallback_domain(url):
+                break
         time.sleep(CF_RETRY_WAIT)
+
+    if challenge and browser_fetch_hook is not None and _is_browser_fallback_domain(url):
+        try:
+            html = browser_fetch_hook(url, timeout=BROWSER_FETCH_TIMEOUT)
+        except Exception:
+            html = None
+        if html:
+            return html, 200
+        raise RuntimeError(
+            "站点启用了 Cloudflare 人机验证，浏览器兜底未通过，"
+            "建议稍后重试或手动查看"
+        )
+
     raise RuntimeError(
         f"站点启用了 Cloudflare 人机验证（需浏览器执行 JS，最后 HTTP {last_status}），"
         "程序无法抓取，建议换用其他站点或手动查看"
@@ -87,6 +111,17 @@ def _fetch_cloudflare(url):
 
 # 已知稳定拦截/指纹限流的站点，直接走浏览器指纹，省去一次失败请求
 CF_DIRECT_DOMAINS = ("alpscigar.com", "c-cigars.de")
+
+# Cloudflare 人机验证无法靠指纹通过时，仅这些域名允许用隐藏 WebView 兜底
+BROWSER_FALLBACK_DOMAINS = ("alpscigar.com",)
+BROWSER_FETCH_TIMEOUT = 45
+browser_fetch_hook = None       # desktop.py 注册：用隐藏 WebView 取渲染后的 HTML
+browser_gui_ready = threading.Event()
+
+
+def _is_browser_fallback_domain(url):
+    domain = urlparse(url).netloc.lower().replace("www.", "")
+    return any(domain.endswith(d) for d in BROWSER_FALLBACK_DOMAINS)
 
 # 网络异常退避（429 不在此重试：单轮零重试，由 app 层站点级退避统一处理）
 TRANSIENT_BACKOFF = 4
@@ -242,17 +277,69 @@ def _extract_woo_price(soup):
     return price, cur
 
 
+def _woo_variation_stock(soup):
+    """WooCommerce 变量商品：库存写在 data-product_variations JSON，页面可能没有 p.stock。"""
+    form = soup.select_one("form.variations_form")
+    if not form:
+        return None, ""
+    raw = form.get("data-product_variations")
+    if not raw:
+        return None, ""
+    try:
+        variations = json.loads(raw)
+    except Exception:
+        return None, ""
+    if not isinstance(variations, list) or not variations:
+        return None, ""
+
+    total = len(variations)
+    in_stock = [v for v in variations if v.get("is_in_stock")]
+    sample = ""
+    if not in_stock:
+        for v in variations:
+            html = v.get("availability_html") or ""
+            if not html:
+                continue
+            node = BeautifulSoup(html, "html.parser")
+            stock = node.select_one("p.stock")
+            text = (stock or node).get_text(" ", strip=True)
+            text = re.sub(r"\s+", " ", text)
+            if text:
+                sample = text[:60]
+                break
+        detail = f"WooCommerce 变量商品：全部 {total} 个规格无货"
+        if sample:
+            detail += f"（{sample}）"
+        return "out_of_stock", detail
+    if len(in_stock) == total:
+        return "in_stock", f"WooCommerce 变量商品：全部 {total} 个规格有货"
+    return "in_stock", f"WooCommerce 变量商品：{len(in_stock)}/{total} 个规格有货"
+
+
 def _check_woo_stock(soup):
     """WooCommerce 标准库存标记 p.stock：结构信号优先于页面文案。"""
     stock = soup.select_one("p.stock")
-    if not stock:
-        return None, ""
-    classes = stock.get("class", [])
-    text = re.sub(r"\s+", " ", stock.get_text(" ", strip=True)) or "p.stock"
-    if "out-of-stock" in classes:
-        return "out_of_stock", f"WooCommerce 库存标记：{text}"
-    if "in-stock" in classes:
-        return "in_stock", f"WooCommerce 库存标记：{text}"
+    if stock:
+        classes = stock.get("class", [])
+        text = re.sub(r"\s+", " ", stock.get_text(" ", strip=True)) or "p.stock"
+        if "out-of-stock" in classes:
+            return "out_of_stock", f"WooCommerce 库存标记：{text}"
+        if "in-stock" in classes:
+            return "in_stock", f"WooCommerce 库存标记：{text}"
+
+    # 变量商品没有可见 p.stock 时，读 variations JSON
+    status, detail = _woo_variation_stock(soup)
+    if status:
+        return status, detail
+
+    # 最后用商品容器 class 兜底（WooCommerce 会在全缺货/有货时加 class）
+    product = soup.select_one("div.product.type-product")
+    if product:
+        classes = product.get("class", [])
+        if "outofstock" in classes:
+            return "out_of_stock", "WooCommerce 商品状态：outofstock"
+        if "instock" in classes:
+            return "in_stock", "WooCommerce 商品状态：instock"
     return None, ""
 
 

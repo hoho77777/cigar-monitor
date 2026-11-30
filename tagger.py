@@ -25,19 +25,23 @@ BRANDS = {
     "ashton", "aurora", "avo", "oliva", "drew", "fernandez", "pepin", "father",
     "tatuaje", "illusione", "joya", "perdomo", "foundation", "dunbarton",    "hvc", "caldwell", "crowned", "patel", "rocky", "vegafina", "quorum",
     "tomas", "gurkha", "villiger", "bering", "bahia", "cao", "nub",
-    "alec", "bradley", "torano", "sherman", "perla", "carrillo",
+    "alec", "bradley", "torano", "sherman", "carrillo",
 }
 # 产地（仅过滤，不产生标签）
 ORIGINS = {
     "cuba", "cuban", "cubain", "cubains", "cubano", "cubanos",
-    "habano", "habanos",
+    "habano", "habanos", "habana",
 }
 # 规格 / 包装 / 尺寸（仅过滤，不产生标签）
 SPECS = {
     "tube", "tubes", "tubo", "tubos", "box", "stick", "sticks", "pack",
     "packs", "case", "cabinet", "petit", "corona", "robusto", "torpedo",
     "churchill", "mareva", "gordito", "regio", "regios", "natural", "maduro",
-    "grande", "doble", "at",
+    "grande", "doble", "at", "perla", "perlas",
+}
+# 多词品牌整句匹配：避免品牌里的停用词/规格词（如 La、Perla）被拆散后误判。
+BRAND_PHRASES = {
+    "la perla habana": "La Perla Habana",
 }
 # 停用：电商/站点/连接词
 STOPWORDS = {
@@ -48,7 +52,7 @@ STOPWORDS = {
     "les", "des", "du", "un", "une", "et", "en", "das", "der", "die", "und",
     "cigares", "cubaines", "cigarone", "ccigars", "alps", "alpscigar", "lcdh",
     "kitts", "world", "cigarsworld", "thecigar", "cigarshopworld", "casa",
-    "st", "saint",
+    "st", "saint", "zigarren", "zigarre", "kaufen", "flor",
 }
 
 
@@ -72,6 +76,11 @@ def extract_tags(name, url):
         if val and val not in seen:
             seen.add(val)
             buckets[cat].append(val)
+
+    hay = " " + re.sub(r"[^a-z0-9]+", " ", f"{name} {url}".lower()).strip() + " "
+    for phrase, canonical in BRAND_PHRASES.items():
+        if f" {phrase} " in hay:
+            add("brand", canonical)
 
     for raw in _tokens(f"{name} {url}"):
         if any(c.isdigit() for c in raw):

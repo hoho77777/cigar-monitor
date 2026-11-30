@@ -34,7 +34,7 @@ BRAND_ZH = {
     # ---- 古巴 · 本地品牌 ----
     "Diplomaticos": ("外交官", "外交官"),
     "Sancho Panza": ("桑丘", "桑丘潘沙"),
-    "Flor de Rafael Gonzalez": ("冈萨雷斯", "拉斐尔冈萨雷斯"),
+    "Rafael Gonzalez": ("拉斐尔", "拉斐尔·冈萨雷斯"),
     "La Gloria Cubana": ("古巴荣耀", "古巴荣耀"),
     "El Rey del Mundo": ("世界之王", "世界之王"),
     "Flor de Cano": ("卡诺", "卡诺之花"),
@@ -125,8 +125,8 @@ EN_CANONICAL = {
     "cristobal": "San Cristobal de La Habana",
     "juan": "Juan Lopez",
     "lopez": "Juan Lopez",
-    "rafael": "Flor de Rafael Gonzalez",
-    "gonzalez": "Flor de Rafael Gonzalez",
+    "rafael": "Rafael Gonzalez",
+    "gonzalez": "Rafael Gonzalez",
     "rey": "El Rey del Mundo",
     "mundo": "El Rey del Mundo",
     # 古巴新增

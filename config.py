@@ -5,7 +5,7 @@ import sys
 import socket
 
 # 软件版本（语义化版本：主.次.修订）
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.3.4"
 
 # GitHub 仓库（用于检测与下载更新）
 GITHUB_OWNER = "hoho77777"
@@ -55,7 +55,9 @@ def find_free_port(start=5050):
     raise RuntimeError("未找到可用端口")
 
 
-WEB_PORT = find_free_port()
+# 自动重启时由 desktop.py 传入，沿用上一个进程的端口，避免 MCP 端点地址乱跳
+_hint_port = (os.environ.get("CIGARMONITOR_WEB_PORT") or "").strip()
+WEB_PORT = int(_hint_port) if _hint_port.isdigit() else find_free_port()
 
 # 常见邮箱 SMTP 预设
 SMTP_PRESETS = {
