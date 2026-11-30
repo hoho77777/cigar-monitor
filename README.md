@@ -87,7 +87,7 @@ CigarMonitor 是一个 Windows / macOS 桌面应用，也是一个标准 MCP ser
 
 **macOS**
 
-1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.3_3_macos_arm64.zip`，解压后把 `CigarMonitor.app` 拖进「应用程序」文件夹
+1. 到 [Releases](https://github.com/hoho77777/cigar-monitor/releases/latest) 下载 `CigarMonitor_v1.3.4_3_macos_arm64.zip`，解压后把 `CigarMonitor.app` 拖进「应用程序」文件夹
 2. **首次打开**：在「应用程序」里右键点 `CigarMonitor.app` → 选「打开」→ 弹窗再点「打开」。因未做 Apple 公证，双击可能被拦一次，右键打开后就不再提示
 3. 之后启动、添加监控、发测试邮件的步骤与 Windows 版一致
 4. 窗口左上角红灯只是隐藏窗口，监控仍在后台跑；从菜单栏托盘图标可恢复窗口或退出；程序在 Dock 与菜单栏都会出现

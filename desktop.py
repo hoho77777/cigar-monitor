@@ -38,7 +38,8 @@ state = {
     "allow_close": False,
     "hide_notified": False,
     "current_window": None,   # 当前有效窗口（自管，不依赖 webview.windows）
-    "url": "",
+    "url": "",                # 当前服务地址，重载界面时复用
+    "window_since": 0.0,      # 当前窗口创建时刻，给探活留启动宽限
 }
 
 
@@ -75,10 +76,10 @@ sys.excepthook = _global_excepthook
 threading.excepthook = _thread_excepthook
 
 
-# ---------------- 界面（WebView2）自愈 ----------------
-# 背景：显卡驱动异常、远程桌面/虚拟显示器切换显示拓扑时，WebView2 的浏览器/
-# 渲染进程会退出，宿主窗口还在但页面变成空白，pywebview 不会自己恢复。
-# 这里用「JS 探活 → 重新加载 → 重启进程」三级自救兜住这类白屏。
+# ---------------- 界面探活与自愈 ----------------
+# 背景：Windows 的 WebView2 渲染进程被显卡驱动、远程桌面/虚拟显示器异常回收时，
+# 宿主窗口还在但页面变成空白，pywebview 不会自己恢复；macOS 的 WKWebView 也可能
+# 停在同一状态。这里用「JS 探活 → 重新加载 → 重启进程」三级自救兜住这类白屏。
 UI_PROBE_JS = (
     "(() => { const el = document.getElementById('app-version');"
     " return el ? String(el.textContent || '') : ''; })()"
@@ -130,6 +131,21 @@ def reload_ui(window):
     return ui_alive(window)
 
 
+def wait_port_free(port, timeout=12):
+    """自动重启时沿用原端口：等上一个进程把监听释放出来再起服务。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((WEB_HOST, port))
+            return True
+        except OSError:
+            time.sleep(0.3)
+        finally:
+            probe.close()
+    return False
+
+
 def restart_self(reason):
     """整进程重启；数据都在 SQLite，重启不丢。冷却期内只提示用户、不重复重启。"""
     try:
@@ -159,16 +175,20 @@ def restart_self(reason):
     except Exception:
         pass
     time.sleep(0.3)
-    exe = sys.executable
     # 沿用当前端口，避免重启瞬间端口被旧进程占住、端点地址漂移
     env = dict(os.environ)
     env["CIGARMONITOR_WEB_PORT"] = str(WEB_PORT)
     try:
-        # Windows 打包版里 os.execv 不会真正替换进程（老进程不退、父子抢同一端口），
-        # 这里改为起一个独立新实例、再立刻退出本进程；新实例会先等端口释放。
-        subprocess.Popen(
-            [exe], env=env, close_fds=True,
-            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        if IS_MAC:
+            # macOS：直接拉起 .app 里的可执行文件开新实例（新实例先等端口释放）。
+            # 不能用 open -n，它不继承当前环境变量，端口会漂。
+            subprocess.Popen(
+                [sys.executable], env=env, close_fds=True, start_new_session=True)
+        else:
+            # Windows 打包版里 os.execv 不会真正替换进程，改为起独立新实例再退出。
+            subprocess.Popen(
+                [sys.executable], env=env, close_fds=True,
+                creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     except Exception as e:
         _write_crash("自动重启进程失败", e)
         return
@@ -222,21 +242,66 @@ def make_tray_image():
     return Image.open(path).convert("RGBA")
 
 
-def on_show(icon, item):
+def _mac_call(fn):
+    """把 AppKit 调用切到主线程；从托盘/窗口事件线程直接调 NSApp 会触发 SIGTRAP。"""
+    if not IS_MAC:
+        return
+    try:
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(fn)
+        return
+    except Exception:
+        pass
+    try:
+        fn()
+    except Exception:
+        pass
+
+
+def _set_mac_activation_policy(regular: bool):
+    """macOS 上切换 Dock 显示：regular=有 Dock 图标，accessory=仅菜单栏后台运行。"""
+    if not IS_MAC:
+        return
+    def apply():
+        try:
+            from AppKit import NSApp
+            NSApp.setActivationPolicy_(0 if regular else 1)
+        except Exception:
+            pass
+    _mac_call(apply)
+
+
+def show_main_window():
+    """把主窗口从后台恢复到前台，并恢复 Dock 图标。"""
     w = state["current_window"]
     if w is None:
         return
+    _set_mac_activation_policy(True)
+    try:
+        w.show()
+    except Exception:
+        pass
     try:
         w.restore()
-        w.show()
-    except Exception as e:
-        try:
-            w.show()
-        except Exception:
-            _write_crash("托盘恢复窗口", e)
-            return
-    # 恢复后顺手查一下界面是否还活着（长时间最小化常见白屏）
-    threading.Thread(target=on_show_heal, args=(w,), daemon=True).start()
+    except Exception:
+        pass
+    if IS_MAC:
+        def activate():
+            try:
+                from AppKit import NSApp
+                NSApp.unhide_(None)
+                NSApp.activateIgnoringOtherApps_(True)
+            except Exception:
+                pass
+        _mac_call(activate)
+
+
+def on_show(icon, item):
+    show_main_window()
+    # 恢复后顺手查一次界面是否还活着（长时间最小化最容易遇到白屏）
+    w = state["current_window"]
+    if w is not None:
+        threading.Thread(target=on_show_heal, args=(w,), daemon=True).start()
 
 
 def quit_app():
@@ -286,30 +351,104 @@ def wait_for_server(url, timeout=30):
     return False
 
 
-def wait_port_free(port, timeout=12):
-    """自动重启时沿用原端口：等上一个进程把监听释放出来再起服务。"""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            probe.bind((WEB_HOST, port))
-            return True
-        except OSError:
-            time.sleep(0.3)
-        finally:
-            probe.close()
-    return False
-
-
 # Cloudflare 人机验证兜底：复用主窗口的 WebView2/WKWebView 内核，
 # 在后台新建一个隐藏窗口加载页面，等挑战通过并出现商品 DOM 后取回 HTML。
 BROWSER_FETCH_LOCK = threading.Lock()
+
+# WKWebView 默认 UA 不带 Safari 版本，Cloudflare 很容易判成机器人。
+# 用真实 Safari UA，能显著降低人机验证停留时间。
+MAC_SAFARI_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+    "Version/17.6 Safari/605.1.15"
+)
+
+_MAC_BROWSER_WINDOW = None
+
+
+def _install_mac_transparent_patch():
+    """让无标题的透明验证窗口在首次显示前就接近全透明且无动画，避免闪一下。"""
+    if not IS_MAC:
+        return
+    try:
+        from webview.platforms import cocoa
+        original = cocoa.BrowserView.first_show
+        if getattr(original, "_cigar_patched", False):
+            return
+
+        def first_show(self):
+            try:
+                if not (self.pywebview_window.title or ""):
+                    self.window.setAlphaValue_(0.0)
+                    self.window.setAnimationBehavior_(0)
+                    self.window.setOpaque_(False)
+                    self.window.setIgnoresMouseEvents_(True)
+            except Exception:
+                pass
+            return original(self)
+
+        first_show._cigar_patched = True
+        cocoa.BrowserView.first_show = first_show
+    except Exception:
+        pass
+
+
+def _get_mac_browser_window():
+    global _MAC_BROWSER_WINDOW
+    w = _MAC_BROWSER_WINDOW
+    if w is not None:
+        try:
+            if w.native is not None and w in webview.windows:
+                return w
+        except Exception:
+            pass
+    w = webview.create_window(
+        "", "about:blank", hidden=False, frameless=True, transparent=True,
+        shadow=False, width=800, height=600, focus=False,
+        on_top=True, background_color="#000000", text_select=True,
+    )
+    _MAC_BROWSER_WINDOW = w
+    return w
 
 
 def fetch_with_webview(url, timeout=40):
     if not monitor.browser_gui_ready.wait(8):
         return None
     with BROWSER_FETCH_LOCK:
+        if IS_MAC:
+            # 复用同一个透明验证窗口，避免每次检查都新建窗口闪一下。
+            # Cloudflare 有时会把首次导航停在“请稍候…”，单次等待 45 秒也过不去；
+            # 这里改为多轮短等待 + 重新导航，实测第 2~4 轮能拿到商品页。
+            window = _get_mac_browser_window()
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                try:
+                    window.load_url(url)
+                except Exception:
+                    return None
+                attempt_deadline = min(deadline, time.time() + 15)
+                while time.time() < attempt_deadline:
+                    time.sleep(1.5)
+                    try:
+                        ready = window.evaluate_js(
+                            "(() => {"
+                            " const product = document.querySelector("
+                            "'p.stock, .summary, form.cart, .product_title');"
+                            " if (!product) return false;"
+                            " const t = (document.title || '').toLowerCase();"
+                            " if (t.includes('just a moment') || t.includes('请稍候')"
+                            " || t.includes('cloudflare')) return false;"
+                            " return document.readyState === 'complete';"
+                            "})()"
+                        )
+                        if ready:
+                            html = window.evaluate_js("document.documentElement.outerHTML")
+                            if html and len(html) > 1000:
+                                return html
+                    except Exception:
+                        pass
+            return None
+
         window = None
         try:
             window = webview.create_window(
@@ -346,9 +485,51 @@ def fetch_with_webview(url, timeout=40):
                 except Exception:
                     pass
 
+def _install_mac_reopen_handler():
+    """用自定义 AppDelegate 接管“再次打开已运行应用”的事件。"""
+    if not IS_MAC:
+        return
+    try:
+        from webview.platforms import cocoa
+        from AppKit import NSApp
+
+        delegate = NSApp.delegate()
+        if delegate is not None and getattr(delegate, "_cigar_reopen_subclass", False):
+            return
+
+        class CigarAppDelegate(cocoa.BrowserView.AppDelegate):
+            def applicationShouldHandleReopen_hasVisibleWindows_(self, app, has_visible_windows):
+                show_main_window()
+                return True
+
+            def applicationShouldTerminate_(self, app):
+                # Cmd+Q / Dock 菜单“退出”走这里，必须放行；关窗口只隐藏不退出。
+                state["allow_close"] = True
+                try:
+                    stop_scheduler()
+                except Exception:
+                    pass
+                try:
+                    tray_icon.stop()
+                except Exception:
+                    pass
+                return True
+
+        new_delegate = CigarAppDelegate.alloc().init()
+        new_delegate._cigar_reopen_subclass = True
+        cocoa.BrowserView._shared_app_delegate = new_delegate
+        NSApp.setDelegate_(new_delegate)
+    except Exception:
+        pass
+
+
 
 def _mark_gui_ready():
     monitor.browser_gui_ready.set()
+    _install_mac_reopen_handler()
+    if IS_MAC:
+        # 首次启动时确保主窗口在前台；之后由关闭/托盘逻辑控制。
+        threading.Timer(1.0, show_main_window).start()
 
 
 def _native_alert(message):
@@ -375,8 +556,20 @@ def on_closing():
     w = state["current_window"]
     if w is not None:
         w.hide()
+        if IS_MAC:
+            # 关键：隐藏窗口后切到 accessory 模式，从 Dock 和 Cmd+Tab 中移除，
+            # 只保留右上角菜单栏托盘图标，实现真正的后台挂起。
+            def enter_background():
+                try:
+                    from AppKit import NSApp
+                    NSApp.setActivationPolicy_(1)
+                    # 不能 NSApp.hide_：会把透明验证窗口一起挂起，
+                    # 后台定时检查 alpscigar 时 Cloudflare 会一直停在挑战页。
+                except Exception:
+                    pass
+            _mac_call(enter_background)
         if not state["hide_notified"]:
-            tray_icon.notify("已转入后台继续监控，点击托盘图标可恢复窗口。", "雪茄库存监控")
+            tray_icon.notify("已转入后台继续监控，点击菜单栏图标可恢复窗口。", "雪茄库存监控")
             state["hide_notified"] = True
     return False
 
@@ -416,10 +609,9 @@ def flask_supervisor():
 
 
 def main():
-    # macOS 的 WKWebView 线程模型不同，先在 Windows 验证浏览器兜底；
-    # Mac 仍走原来的 curl_cffi 路径，等单独验证后再开启。
-    if not IS_MAC:
-        monitor.browser_fetch_hook = fetch_with_webview
+    _install_mac_transparent_patch()
+    monitor.browser_fetch_hook = fetch_with_webview
+    monitor.browser_first = IS_MAC
     app_module.system_notify = push_stock_notification
     app_module.update_quit = quit_app
     ensure_database()
@@ -441,7 +633,7 @@ def main():
         sys.exit(1)
 
     tray_icon.run_detached()
-    # 界面探活看门狗：白屏（WebView2 进程挂掉）时自动重载/重启进程
+    # 界面探活看门狗：白屏时自动重载/重启进程
     threading.Thread(target=ui_watchdog, daemon=True).start()
 
     # 窗口监督循环：意外终止即重建，只有托盘“退出”才结束
@@ -460,7 +652,8 @@ def main():
             if IS_MAC:
                 # macOS 使用系统 WebKit（cocoa 后端），无需指定 GUI
                 webview.start(_mark_gui_ready, private_mode=False,
-                              storage_path=WEBVIEW_STORAGE)
+                              storage_path=WEBVIEW_STORAGE,
+                              user_agent=MAC_SAFARI_UA)
             else:
                 webview.start(_mark_gui_ready, gui="edgechromium",
                               private_mode=False, storage_path=WEBVIEW_STORAGE)

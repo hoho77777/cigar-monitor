@@ -72,6 +72,20 @@ def _is_cloudflare_block(status, text):
 def _fetch_cloudflare(url):
     if cffi_requests is None:
         raise RuntimeError("curl_cffi 未安装，无法访问带 Cloudflare 防护的站点")
+    # macOS 的 WKWebView 用透明窗口渲染，能过 Cloudflare；但先用 curl_cffi
+    # 打一次会触发站点风控，导致紧接着的 WebView 也一直停在挑战页。
+    # 因此 Mac 上对已知兜底域名直接用浏览器，不再先发直连请求。
+    if browser_first and browser_fetch_hook is not None and _is_browser_fallback_domain(url):
+        try:
+            html = browser_fetch_hook(url, timeout=BROWSER_FETCH_TIMEOUT)
+        except Exception:
+            html = None
+        if html:
+            return html, 200
+        raise RuntimeError(
+            "站点启用了 Cloudflare 人机验证，浏览器兜底未通过，"
+            "建议稍后重试或手动查看"
+        )
     session = cffi_requests.Session(impersonate="safari17_0")
     last_status = None
     last_text = ""
@@ -114,8 +128,9 @@ CF_DIRECT_DOMAINS = ("alpscigar.com", "c-cigars.de")
 
 # Cloudflare 人机验证无法靠指纹通过时，仅这些域名允许用隐藏 WebView 兜底
 BROWSER_FALLBACK_DOMAINS = ("alpscigar.com",)
-BROWSER_FETCH_TIMEOUT = 45
-browser_fetch_hook = None       # desktop.py 注册：用隐藏 WebView 取渲染后的 HTML
+BROWSER_FETCH_TIMEOUT = 60
+browser_fetch_hook = None       # desktop.py 注册：用 WebView 取渲染后的 HTML
+browser_first = False           # macOS：已知兜底域名直接走 WebView，避免直连触发风控
 browser_gui_ready = threading.Event()
 
 
