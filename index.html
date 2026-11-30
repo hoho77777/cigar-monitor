@@ -135,7 +135,7 @@ footer a{color:var(--ink);text-decoration:none;font-weight:500}
       <div class="role">雪茄库存监控工具</div>
       <p class="desc">定时盯库存，缺货转有货立即通过邮件、系统通知与微信提醒；同时是标准 MCP server，可直接接入 AI 用语音或文字操作。</p>
       <div class="meta">
-        <span>v1.3.3</span><span class="sep">·</span>
+        <span>v1.3.4</span><span class="sep">·</span>
         <span>Python</span><span class="sep">·</span>
         <span>Windows / macOS</span><span class="sep">·</span>
         <span>数据存本机</span>
@@ -227,25 +227,25 @@ footer a{color:var(--ink);text-decoration:none;font-weight:500}
 
   <!-- ===== 最近更新 ===== -->
   <section class="features">
-    <h2 class="section-head">最近更新 · v1.3.3</h2>
+    <h2 class="section-head">最近更新 · v1.3.4</h2>
     <div class="card">
       <div class="logs">
         <div class="log-item">
-          <span class="log-tag">库存</span>
-          <p class="log-txt">修复中文站「缺货误判有货」
-            <span>za-cigars.com 等 WooCommerce 站点的补货表单含 “Email when stock available”，其中的 en stock 曾被当成有货。现在按英文词边界匹配，并优先读取 p.stock 结构标记，缺货会稳定识别为「无货」。</span>
+          <span class="log-tag">界面</span>
+          <p class="log-txt">白屏自愈
+            <span>WebView2 进程被驱动或系统回收后，窗口会停在空白页且不会自行恢复。现在每 30 秒探活一次界面，连续 3 次无响应先自动重载页面，重载仍无效则重启进程；重启沿用原端口，MCP 端点地址不漂移。</span>
           </p>
         </div>
         <div class="log-item">
-          <span class="log-tag">中文</span>
-          <p class="log-txt">缺货词补齐
-            <span>新增 无货、缺货、已售罄、售罄、暂时缺货、补货通知、到货通知，汉化模板不再漏判。</span>
+          <span class="log-tag">抓取</span>
+          <p class="log-txt">人机验证兜底
+            <span>alpscigar.com 命中 Cloudflare 挑战时改用隐藏窗口取页面，拿到 HTML 立即关窗，不弹窗也不抢焦点；其余站点仍是纯后台请求，全程无感。</span>
           </p>
         </div>
         <div class="log-item">
-          <span class="log-tag">价格</span>
-          <p class="log-txt">WooCommerce 价格兜底
-            <span>没有 JSON-LD 的站点改从 .woocommerce-Price-amount 读取原价与货币；za-cigars 该款已能取到 €293.34，到手价正常计算。</span>
+          <span class="log-tag">品牌</span>
+          <p class="log-txt">多词品牌整句识别
+            <span>La Perla Habana 这类含停用词的品牌改为整句匹配，perla、flor、zigarren 等词不再被误判成品牌或规格；Rafael Gonzalez 统一显示为「拉斐尔·冈萨雷斯」。</span>
           </p>
         </div>
       </div>
@@ -254,24 +254,24 @@ footer a{color:var(--ink);text-decoration:none;font-weight:500}
 
   <!-- ===== 下载 ===== -->
   <section class="download">
-    <h3 class="dl-title">下载 CigarMonitor v1.3.3</h3>
+    <h3 class="dl-title">下载 CigarMonitor v1.3.4</h3>
     <p class="dl-sub">Windows 与 macOS 功能一致 · 数据独立存放，更新与卸载均不丢失</p>
     <div class="dl-grid">
       <div class="dl-col">
-        <div class="dl-plat">Windows <span class="ver">v1.3.3</span></div>
-        <a class="btn btn-primary" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.3/CigarMonitor_v1.3.3_1_setup_windows.exe">
+        <div class="dl-plat">Windows <span class="ver">v1.3.4</span></div>
+        <a class="btn btn-primary" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.4/CigarMonitor_v1.3.4_1_setup_windows.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 21h14"/></svg>
           下载安装版 <small>setup_windows.exe</small>
         </a>
-        <a class="btn btn-ghost" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.3/CigarMonitor_v1.3.3_2_portable_windows.zip">
+        <a class="btn btn-ghost" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.4/CigarMonitor_v1.3.4_2_portable_windows.zip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h11l5 5v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 4v6h6"/></svg>
           下载免安装版 <small>portable_windows.zip</small>
         </a>
         <p class="dl-mini">安装版免 UAC、支持就地升级；免安装版解压即用。</p>
       </div>
       <div class="dl-col">
-        <div class="dl-plat">macOS <span class="ver">v1.3.3 · arm64</span></div>
-        <a class="btn btn-primary" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.3/CigarMonitor_v1.3.3_3_macos_arm64.zip">
+        <div class="dl-plat">macOS <span class="ver">v1.3.4 · arm64</span></div>
+        <a class="btn btn-primary" href="https://github.com/hoho77777/cigar-monitor/releases/download/v1.3.4/CigarMonitor_v1.3.4_3_macos_arm64.zip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 21h14"/></svg>
           下载 Mac 版 <small>macos_arm64.zip</small>
         </a>
